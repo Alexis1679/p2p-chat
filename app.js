@@ -232,11 +232,19 @@ async function joinRoom(room, pass) {
   if (pc) pc.close();
   endCallUI();
 
-  pc = new RTCPeerConnection(rtcConfig);
+    pc = new RTCPeerConnection(rtcConfig);
   pc.ontrack = (e) => {
+    const remoteVid = document.getElementById('remote-video');
     document.getElementById('media-box').style.display = 'block';
-    document.getElementById('remote-video').srcObject = e.streams[0];
+    if (e.streams && e.streams[0]) {
+      remoteVid.srcObject = e.streams[0];
+    } else {
+      if (!remoteVid.srcObject) remoteVid.srcObject = new MediaStream();
+      remoteVid.srcObject.addTrack(e.track);
+    }
+    remoteVid.play().catch(() => {});
   };
+
 
   try {
     const res = await fetch(roomEndpoint);
