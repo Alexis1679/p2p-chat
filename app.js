@@ -22,11 +22,11 @@ let cryptoKey = null;
 let pollTimer = null;
 let scannerTimer = null;
 let localStream = null;
-let currentFacingMode = 'user'; // 'user' — передняя, 'environment' — задняя
 let incomingFiles = {};
 let activeRoom = null;
 let contacts = [];
 let notifiedRooms = {};
+let currentFacingMode = 'user';
 
 window.onload = () => {
   const savedDb = localStorage.getItem('p2p_db_url');
@@ -43,7 +43,6 @@ window.onload = () => {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
-  // Фоновый сканер комнат каждые 3.5 секунды
   scannerTimer = setInterval(scanAllRooms, 3500);
 };
 
@@ -304,7 +303,6 @@ function waitIceGathering() {
     setTimeout(resolve, 2500);
   });
 }
-
 // --- КАНАЛ ДАННЫХ ---
 function setupChannel(roomEndpoint) {
   channel.onopen = async () => {
@@ -446,7 +444,7 @@ function addFileMessage(name, mime, url, type) {
   chat.scrollTop = chat.scrollHeight;
 }
 
-// --- ЗВОНКИ ---
+// --- ЗВОНКИ И ПЕРЕКЛЮЧЕНИЕ КАМЕРЫ ---
 async function startCall(withVideo) {
   if (!channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
@@ -458,7 +456,7 @@ async function startCall(withVideo) {
   try {
     if (withVideo) {
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: currentFacingMode } });
       } catch {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         audioOnlyFallback = true;
@@ -482,6 +480,48 @@ async function startCall(withVideo) {
     addLog(withVideo && !audioOnlyFallback ? 'Видеозвонок запущен...' : 'Звонок запущен...');
   } catch (err) {
     addLog('Нет доступа к микрофону/камере: ' + err.message);
+  }
+}
+
+async function switchCamera() {
+  if (!localStream || !pc) return;
+  const oldVideoTrack = localStream.getVideoTracks()[0];
+  if (!oldVideoTrack) {
+    addLog('Видеокамера не активна');
+    return;
+  }
+
+  const currentDeviceId = oldVideoTrack.getSettings().deviceId;
+  currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+
+  oldVideoTrack.stop();
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videoDevices = devices.filter(d => d.kind === 'videoinput');
+
+    let constraints = { video: { facingMode: currentFacingMode } };
+
+    if (videoDevices.length > 1) {
+      const currentIndex = videoDevices.findIndex(d => d.deviceId === currentDeviceId);
+      const nextDevice = videoDevices[(currentIndex + 1) % videoDevices.length];
+      constraints = { video: { deviceId: { exact: nextDevice.deviceId } } };
+    }
+
+    const newStream = await navigator.mediaDevices.getUserMedia(constraints);
+    const newVideoTrack = newStream.getVideoTracks()[0];
+
+    const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+    if (sender) {
+      await sender.replaceTrack(newVideoTrack);
+    }
+
+    localStream.removeTrack(oldVideoTrack);
+    localStream.addTrack(newVideoTrack);
+    document.getElementById('local-video').srcObject = localStream;
+    addLog('Камера переключена');
+  } catch (err) {
+    addLog('Ошибка переключения камеры: ' + err.message);
   }
 }
 
