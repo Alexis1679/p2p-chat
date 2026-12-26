@@ -308,9 +308,10 @@ function waitIceGathering() {
     setTimeout(resolve, 2500);
   });
 }
+
 function setupChannel(roomEndpoint) {
   channel.onopen = async () => {
-    addLog('Прямая защищённая связь установлена!');
+    addLog('Прямая защищённая связь установлена (v2)!');
     renderContacts();
     if (roomEndpoint) await fetch(roomEndpoint, { method: 'DELETE' });
   };
@@ -330,7 +331,7 @@ function setupChannel(roomEndpoint) {
       } else if (packet.type === 'file-chunk') {
         handleIncomingFileChunk(packet);
       } else if (packet.type === 'request-video-call') {
-        addLog('Собеседник запрашивает видеозвонок, включаем камеру...');
+        addLog('Собеседник запрашивает видео, включаем камеру...');
         await startCall(true);
       } else if (packet.type === 'renegotiate-offer') {
         triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
@@ -340,19 +341,20 @@ function setupChannel(roomEndpoint) {
             localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
           } catch {}
         }
-        await pc.setRemoteDescription(packet.sdp);
+        await pc.setRemoteDescription(new RTCSessionDescription(packet.sdp));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
+        await waitIceGathering();
         await sendPacket({ type: 'renegotiate-answer', sdp: pc.localDescription });
         document.getElementById('media-box').style.display = 'block';
       } else if (packet.type === 'renegotiate-answer') {
-        await pc.setRemoteDescription(packet.sdp);
+        await pc.setRemoteDescription(new RTCSessionDescription(packet.sdp));
       } else if (packet.type === 'end-call') {
         endCallUI();
         addLog('Собеседник завершил звонок');
       }
-    } catch {
-      addLog('Ошибка обработки пакета');
+    } catch (err) {
+      addLog('Ошибка пакета: ' + err.message);
     }
   };
 }
@@ -467,10 +469,12 @@ async function startCall(withVideo) {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: currentFacingMode } });
       } catch {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        if (!localStream) {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        }
         await sendPacket({ type: 'request-video-call' });
-        addLog('Камера не найдена — запрашиваем видеопоток с телефона собеседника...');
+        addLog('Камера не найдена — запрашиваем видео с телефона...');
         return;
       }
     } else {
@@ -479,10 +483,17 @@ async function startCall(withVideo) {
 
     document.getElementById('media-box').style.display = 'block';
     document.getElementById('local-video').srcObject = localStream;
-    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+    const existingTracks = pc.getSenders().map(s => s.track);
+    localStream.getTracks().forEach(track => {
+      if (!existingTracks.includes(track)) {
+        pc.addTrack(track, localStream);
+      }
+    });
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
+    await waitIceGathering();
     await sendPacket({ type: 'renegotiate-offer', sdp: pc.localDescription });
     addLog(withVideo ? 'Видеозвонок запущен...' : 'Голосовой звонок запущен...');
   } catch (err) {
@@ -565,4 +576,3 @@ function addLog(text) {
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
-
