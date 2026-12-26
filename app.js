@@ -18,7 +18,6 @@ const rtcConfig = {
   ]
 };
 
-
 let pc = null;
 let channel = null;
 let cryptoKey = null;
@@ -49,7 +48,6 @@ window.onload = () => {
   scannerTimer = setInterval(scanAllRooms, 3500);
 };
 
-// --- ЗВУК И СИСТЕМНЫЕ УВЕДОМЛЕНИЯ ---
 function requestNotifPermission() {
   if (!('Notification' in window)) {
     addLog('Браузер не поддерживает системные уведомления');
@@ -86,7 +84,6 @@ function triggerAlert(title, body, isCall = false) {
   }
 }
 
-// --- СПИСОК КОМНАТ (КОНТАКТОВ) ---
 function addContact() {
   const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
   const room = document.getElementById('new-room-name').value.trim();
@@ -182,7 +179,6 @@ function connectToContact(roomName) {
   joinRoom(contact.room, contact.pass);
 }
 
-// --- ШИФРОВАНИЕ (AES-GCM) ---
 async function deriveKey(password, room) {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -217,7 +213,6 @@ async function decryptString(base64) {
   return new TextDecoder().decode(decrypted);
 }
 
-// --- ПОДКЛЮЧЕНИЕ К КОМНАТЕ ---
 async function joinRoom(room, pass) {
   const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
   if (!dbUrl || !room || !pass) return;
@@ -235,7 +230,7 @@ async function joinRoom(room, pass) {
   if (pc) pc.close();
   endCallUI();
 
-    pc = new RTCPeerConnection(rtcConfig);
+  pc = new RTCPeerConnection(rtcConfig);
   pc.ontrack = (e) => {
     const remoteVid = document.getElementById('remote-video');
     document.getElementById('media-box').style.display = 'block';
@@ -247,7 +242,6 @@ async function joinRoom(room, pass) {
     }
     remoteVid.play().catch(() => {});
   };
-
 
   try {
     const res = await fetch(roomEndpoint);
@@ -314,7 +308,6 @@ function waitIceGathering() {
     setTimeout(resolve, 2500);
   });
 }
-// --- КАНАЛ ДАННЫХ ---
 function setupChannel(roomEndpoint) {
   channel.onopen = async () => {
     addLog('Прямая защищённая связь установлена!');
@@ -338,6 +331,21 @@ function setupChannel(roomEndpoint) {
         handleIncomingFileChunk(packet);
       } else if (packet.type === 'renegotiate-offer') {
         triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
+        const wantsVideo = packet.sdp && packet.sdp.sdp && packet.sdp.sdp.includes('m=video');
+
+        if (wantsVideo && (!localStream || localStream.getVideoTracks().length === 0)) {
+          try {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: currentFacingMode } });
+            document.getElementById('local-video').srcObject = localStream;
+            localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+          } catch {
+            try {
+              localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+              localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+            } catch {}
+          }
+        }
+
         await pc.setRemoteDescription(packet.sdp);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -371,7 +379,6 @@ async function sendMsg() {
   input.value = '';
 }
 
-// --- ФАЙЛЫ И КАРТИНКИ ---
 async function sendFile(file) {
   if (!file || !channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
@@ -455,7 +462,6 @@ function addFileMessage(name, mime, url, type) {
   chat.scrollTop = chat.scrollHeight;
 }
 
-// --- ЗВОНКИ И ПЕРЕКЛЮЧЕНИЕ КАМЕРЫ ---
 async function startCall(withVideo) {
   if (!channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
