@@ -22,6 +22,7 @@ let cryptoKey = null;
 let pollTimer = null;
 let scannerTimer = null;
 let localStream = null;
+let currentFacingMode = 'user'; // 'user' — передняя, 'environment' — задняя
 let incomingFiles = {};
 let activeRoom = null;
 let contacts = [];
