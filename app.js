@@ -1,9 +1,11 @@
-const stunHost = ['stun', 'l', 'google', 'com'].join('.');
+const stun1 = ['stun', 'l', 'google', 'com'].join('.');
+const stun2 = ['stun', 'cloudflare', 'com'].join('.');
 const turnHost = ['openrelay', 'metered', 'ca'].join('.');
 
 const rtcConfig = {
   iceServers: [
-    { urls: 'stun:' + stunHost + ':19302' },
+    { urls: 'stun:' + stun1 + ':19302' },
+    { urls: 'stun:' + stun2 + ':3478' },
     {
       urls: [
         'turn:' + turnHost + ':80',
@@ -15,6 +17,7 @@ const rtcConfig = {
     }
   ]
 };
+
 
 let pc = null;
 let channel = null;
