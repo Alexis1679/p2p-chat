@@ -329,23 +329,17 @@ function setupChannel(roomEndpoint) {
         triggerAlert(`Новое сообщение (${activeRoom})`, packet.text, false);
       } else if (packet.type === 'file-chunk') {
         handleIncomingFileChunk(packet);
+      } else if (packet.type === 'request-video-call') {
+        addLog('Собеседник запрашивает видеозвонок, включаем камеру...');
+        await startCall(true);
       } else if (packet.type === 'renegotiate-offer') {
         triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
-        const wantsVideo = packet.sdp && packet.sdp.sdp && packet.sdp.sdp.includes('m=video');
-
-        if (wantsVideo && (!localStream || localStream.getVideoTracks().length === 0)) {
+        if (!localStream) {
           try {
-            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: currentFacingMode } });
-            document.getElementById('local-video').srcObject = localStream;
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
             localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-          } catch {
-            try {
-              localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-              localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-            } catch {}
-          }
+          } catch {}
         }
-
         await pc.setRemoteDescription(packet.sdp);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -468,16 +462,16 @@ async function startCall(withVideo) {
     return;
   }
 
-  let audioOnlyFallback = false;
-
   try {
     if (withVideo) {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: currentFacingMode } });
       } catch {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        audioOnlyFallback = true;
-        addLog('Камера не найдена — включён режим приёма видео + твой микрофон');
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        await sendPacket({ type: 'request-video-call' });
+        addLog('Камера не найдена — запрашиваем видеопоток с телефона собеседника...');
+        return;
       }
     } else {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -487,14 +481,10 @@ async function startCall(withVideo) {
     document.getElementById('local-video').srcObject = localStream;
     localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
 
-    if (audioOnlyFallback) {
-      pc.addTransceiver('video', { direction: 'recvonly' });
-    }
-
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await sendPacket({ type: 'renegotiate-offer', sdp: pc.localDescription });
-    addLog(withVideo && !audioOnlyFallback ? 'Видеозвонок запущен...' : 'Звонок запущен...');
+    addLog(withVideo ? 'Видеозвонок запущен...' : 'Голосовой звонок запущен...');
   } catch (err) {
     addLog('Нет доступа к микрофону/камере: ' + err.message);
   }
@@ -575,3 +565,4 @@ function addLog(text) {
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
+
