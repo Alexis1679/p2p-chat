@@ -341,7 +341,7 @@ async function joinRoom(room, pass) {
   channel = null;
   endCallUI();
 
-  RTCPeerConnection(rtcConfig);  
+  pc = new RTCPeerConnection(rtcConfig); 
   pc.ontrack = (e) => {
     const remoteVid = document.getElementById('remote-video');
     document.getElementById('media-box').style.display = 'block';
@@ -456,13 +456,21 @@ function setupChannel(roomEndpoint) {
         triggerAlert(`Новое сообщение (${activeRoom})`, packet.text, false);
       } else if (packet.type === 'file-chunk') {
         handleIncomingFileChunk(packet);
-      } else if (packet.type === 'renegotiate-offer') {
-        triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
+      }       } else if (packet.type === 'renegotiate-offer') {
+        triggerAlert(`Входящий звонок (${activeRoom})`, 'Входящий звонок...', true);
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          document.getElementById('local-video').srcObject = localStream;
+          localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        } catch {
+          addLog('Микрофон недоступен — режим только прослушивания');
+        }
         await pc.setRemoteDescription(packet.sdp);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendPacket({ type: 'renegotiate-answer', sdp: pc.localDescription });
         document.getElementById('media-box').style.display = 'block';
+
       } else if (packet.type === 'renegotiate-answer') {
         await pc.setRemoteDescription(packet.sdp);
       } else if (packet.type === 'end-call') {
@@ -649,3 +657,9 @@ function addLog(text) {
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
+document.getElementById('media-box').addEventListener('click', () => {
+  const remoteVid = document.getElementById('remote-video');
+  remoteVid.muted = false;
+  remoteVid.play().catch(() => {});
+});
+
