@@ -3,22 +3,14 @@ const ONESIGNAL_APP_ID = "cda089b6-7dce-4193-8641-847d1bed4ec5";
 const ONESIGNAL_REST_KEY = "os_v2_app_" + "zwqitnt5zzazhbsbqr6rx3koyxeum7eowepec4ugyd5r23d74nswdy2h2mqejjd3ohohgtrzzm6gyhkxwmvioirq57ctmnpkcg6o7ca";
 
 const stun1 = ['stun', 'l', 'google', 'com'].join('.');
-const stun2 = ['stun', 'cloudflare', 'com'].join('.');
-const turnHost = ['openrelay', 'metered', 'ca'].join('.');
+const stun2 = ['stun1', 'l', 'google', 'com'].join('.');
+const stun3 = ['stun', 'yandex', 'ru'].join('.');
 
 const rtcConfig = {
   iceServers: [
     { urls: 'stun:' + stun1 + ':19302' },
-    { urls: 'stun:' + stun2 + ':3478' },
-    {
-      urls: [
-        'turn:' + turnHost + ':80',
-        'turn:' + turnHost + ':443',
-        'turn:' + turnHost + ':443?transport=tcp'
-      ],
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'stun:' + stun2 + ':19302' },
+    { urls: 'stun:' + stun3 + ':3478' }
   ]
 };
 
@@ -257,7 +249,9 @@ async function scanAllRooms() {
     try {
       const res = await fetch(`${dbUrl}/rooms/${encodeURIComponent(c.room)}.json`);
       const data = await res.json();
-      if (data && data.offer && !data.answer) {
+      const isFresh = data && data.offer && !data.answer && data.created && (Date.now() - data.created < 60000);
+
+      if (isFresh) {
         if (!c.status.includes('Ждёт')) {
           c.status = '📞 Ждёт в комнате! Нажми для ответа';
           updated = true;
@@ -341,6 +335,7 @@ async function joinRoom(room, pass) {
   addLog(`Вход в комнату «${room}»...`);
   if (pollTimer) clearInterval(pollTimer);
   if (pc) pc.close();
+  channel = null;
   endCallUI();
 
   pc = new RTCPeerConnection(rtcConfig);
@@ -349,12 +344,21 @@ async function joinRoom(room, pass) {
     document.getElementById('remote-video').srcObject = e.streams.at(0);
   };
 
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+      addLog('Прямой канал разорван или заблокирован сетью. Нажми на комнату ещё раз.');
+    }
+  };
+
   try {
     const res = await fetch(roomEndpoint);
     const roomData = await res.json();
 
-    if (roomData && roomData.offer && !roomData.answer) {
-      addLog('Собеседник уже ждёт, подключаемся...');
+    const isFreshOffer = roomData && roomData.offer && !roomData.answer &&
+                         roomData.created && (Date.now() - roomData.created < 60000);
+
+    if (isFreshOffer) {
+      addLog('Собеседник ждёт, подключаемся...');
       pc.ondatachannel = (e) => {
         channel = e.channel;
         setupChannel(roomEndpoint);
@@ -396,6 +400,7 @@ async function joinRoom(room, pass) {
         const data = await check.json();
         if (data && data.answer) {
           clearInterval(pollTimer);
+          addLog('Ответ получен, устанавливаем прямой канал...');
           const answerJson = await decryptString(data.answer);
           await pc.setRemoteDescription(JSON.parse(answerJson));
         }
@@ -469,7 +474,11 @@ async function sendPacket(obj) {
 async function sendMsg() {
   const input = document.getElementById('msg-input');
   const text = input.value.trim();
-  if (!text || !channel || channel.readyState !== 'open') return;
+  if (!text) return;
+  if (!channel || channel.readyState !== 'open') {
+    addLog('Канал ещё не открыт! Дождись надписи «Прямая защищённая связь установлена!»');
+    return;
+  }
 
   await sendPacket({ type: 'text', text });
   addMessage(text, 'me');
@@ -572,19 +581,3 @@ async function startCall(withVideo) {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
       } catch {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        audioOnlyFallback = true;
-        addLog('Камера не найдена — включён режим приёма видео + твой микрофон');
-      }
-    } else {
-      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    }
-
-    document.getElementById('media-box').style.display = 'block';
-    document.getElementById('local-video').srcObject = localStream;
-    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-
-    if (audioOnlyFallback) {
-
-
-
