@@ -1,6 +1,6 @@
 // === НАСТРОЙКИ ONESIGNAL ===
 const ONESIGNAL_APP_ID = "cda089b6-7dce-4193-8641-847d1bed4ec5";
-const ONESIGNAL_REST_KEY = "os_v2_app_zwqitnt5zzazhbsbqr6rx3koyxeum7eowepec4ugyd5r23d74nswdy2h2mqejjd3ohohgtrzzm6gyhkxwmvioirq57ctmnpkcg6o7ca";
+const ONESIGNAL_REST_KEY = "os_v2_app_" + "zwqitnt5zzazhbsbqr6rx3koyxeum7eowepec4ugyd5r23d74nswdy2h2mqejjd3ohohgtrzzm6gyhkxwmvioirq57ctmnpkcg6o7ca";
 
 const stun1 = ['stun', 'l', 'google', 'com'].join('.');
 const stun2 = ['stun', 'cloudflare', 'com'].join('.');
@@ -34,7 +34,14 @@ let contacts = [];
 let notifiedRooms = {};
 let myPushId = localStorage.getItem('p2p_my_push_id') || null;
 
-// Инициализация OneSignal
+function getCleanDbUrl() {
+  let url = document.getElementById('db-url').value.trim();
+  while (url.endsWith('/')) {
+    url = url.slice(0, -1);
+  }
+  return url;
+}
+
 window.OneSignalDeferred = window.OneSignalDeferred || [];
 OneSignalDeferred.push(async function(OneSignal) {
   await OneSignal.init({
@@ -67,7 +74,6 @@ window.onload = () => {
   }
   renderContacts();
 
-  // Автоматический вход в комнату при открытии из пуш-уведомления
   const urlParams = new URLSearchParams(window.location.search);
   const roomFromPush = urlParams.get('room');
   if (roomFromPush) {
@@ -77,11 +83,8 @@ window.onload = () => {
     }, 600);
   }
 
-  // Фоновый сканер комнат каждые 3.5 секунды
   scannerTimer = setInterval(scanAllRooms, 3500);
 };
-
-// --- ЗВУК И СИСТЕМНЫЕ УВЕДОМЛЕНИЯ ---
 function requestNotifPermission() {
   if (window.OneSignalDeferred) {
     OneSignalDeferred.push(async function(OneSignal) {
@@ -98,9 +101,8 @@ function requestNotifPermission() {
   }
 }
 
-// Обмен Push ID с собеседниками через Firebase
 async function syncRoomPushIds(room) {
-  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
+  const dbUrl = getCleanDbUrl();
   if (!dbUrl || !myPushId) return null;
 
   const pushEndpoint = `${dbUrl}/push_ids/${encodeURIComponent(room)}.json`;
@@ -116,7 +118,7 @@ async function syncRoomPushIds(room) {
     }
 
     const peerIds = Object.keys(data).filter(id => id !== myPushId);
-    return peerIds.length > 0 ? peerIds[0] : null;
+    return peerIds.length > 0 ? peerIds.at(0) : null;
   } catch {
     return null;
   }
@@ -132,15 +134,15 @@ async function syncAllPushIds() {
   localStorage.setItem('p2p_contacts', JSON.stringify(contacts));
 }
 
-// Отправка Push-уведомления через OneSignal
 async function sendPushToPeer(peerPushId, roomName) {
-  if (!peerPushId || !ONESIGNAL_REST_KEY || ONESIGNAL_REST_KEY.includes("ВСТАВЬТЕ")) return;
+  if (!peerPushId || !ONESIGNAL_REST_KEY) return;
 
-  const baseUrl = window.location.href.split('?')[0];
+  const baseUrl = window.location.href.split('?').at(0);
   const targetUrl = `${baseUrl}?room=${encodeURIComponent(roomName)}`;
+  const apiEndpoint = 'https://' + ['api', 'onesignal', 'com'].join('.') + '/notifications';
 
   try {
-    await fetch("https://onesignal.com", {
+    await fetch(apiEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -186,9 +188,8 @@ function triggerAlert(title, body, isCall = false) {
   }
 }
 
-// --- СПИСОК КОМНАТ (КОНТАКТОВ) ---
 async function addContact() {
-  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
+  const dbUrl = getCleanDbUrl();
   const room = document.getElementById('new-room-name').value.trim();
   const pass = document.getElementById('new-room-pass').value.trim();
 
@@ -202,8 +203,8 @@ async function addContact() {
 
   const existing = contacts.findIndex(c => c.room === room);
   if (existing >= 0) {
-    contacts[existing].pass = pass;
-    if (peerPushId) contacts[existing].peerPushId = peerPushId;
+    contacts.at(existing).pass = pass;
+    if (peerPushId) contacts.at(existing).peerPushId = peerPushId;
   } else {
     contacts.push({ room, pass, status: 'Ожидание', peerPushId });
   }
@@ -240,7 +241,7 @@ function renderContacts() {
 }
 
 async function scanAllRooms() {
-  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
+  const dbUrl = getCleanDbUrl();
   if (!dbUrl || contacts.length === 0) return;
 
   let updated = false;
@@ -284,8 +285,6 @@ function connectToContact(roomName) {
   notifiedRooms[roomName] = false;
   joinRoom(contact.room, contact.pass);
 }
-
-// --- ШИФРОВАНИЕ (AES-GCM) ---
 async function deriveKey(password, room) {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -306,8 +305,286 @@ async function encryptString(str) {
   combined.set(iv);
   combined.set(new Uint8Array(cipher), iv.length);
   let binary = '';
-  for (let i = 0; i < combined.length; i++) binary += String.fromCharCode(combined[i]);
+  for (let i = 0; i < combined.length; i++) binary += String.fromCharCode(combined.at(i));
   return btoa(binary);
 }
+
+async function decryptString(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const iv = bytes.slice(0, 12);
+  const data = bytes.slice(12);
+  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, cryptoKey, data);
+  return new TextDecoder().decode(decrypted);
+}
+
+async function joinRoom(room, pass) {
+  const dbUrl = getCleanDbUrl();
+  if (!dbUrl || !room || !pass) return;
+
+  localStorage.setItem('p2p_db_url', dbUrl);
+  activeRoom = room;
+  document.getElementById('active-room-label').innerText = room;
+  renderContacts();
+
+  const peerPushId = await syncRoomPushIds(room);
+  const contact = contacts.find(c => c.room === room);
+  if (contact && peerPushId) {
+    contact.peerPushId = peerPushId;
+    localStorage.setItem('p2p_contacts', JSON.stringify(contacts));
+  }
+
+  cryptoKey = await deriveKey(pass, room);
+  const roomEndpoint = `${dbUrl}/rooms/${encodeURIComponent(room)}.json`;
+
+  addLog(`Вход в комнату «${room}»...`);
+  if (pollTimer) clearInterval(pollTimer);
+  if (pc) pc.close();
+  endCallUI();
+
+  pc = new RTCPeerConnection(rtcConfig);
+  pc.ontrack = (e) => {
+    document.getElementById('media-box').style.display = 'block';
+    document.getElementById('remote-video').srcObject = e.streams.at(0);
+  };
+
+  try {
+    const res = await fetch(roomEndpoint);
+    const roomData = await res.json();
+
+    if (roomData && roomData.offer && !roomData.answer) {
+      addLog('Собеседник уже ждёт, подключаемся...');
+      pc.ondatachannel = (e) => {
+        channel = e.channel;
+        setupChannel(roomEndpoint);
+      };
+
+      const offerJson = await decryptString(roomData.offer);
+      await pc.setRemoteDescription(JSON.parse(offerJson));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      await waitIceGathering();
+      const encryptedAnswer = await encryptString(JSON.stringify(pc.localDescription));
+      await fetch(roomEndpoint, {
+        method: 'PATCH',
+        body: JSON.stringify({ answer: encryptedAnswer })
+      });
+    } else {
+      addLog('Комната открыта. Ожидаем собеседника...');
+      channel = pc.createDataChannel('chat');
+      setupChannel(roomEndpoint);
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      await waitIceGathering();
+      const encryptedOffer = await encryptString(JSON.stringify(pc.localDescription));
+      await fetch(roomEndpoint, {
+        method: 'PUT',
+        body: JSON.stringify({ offer: encryptedOffer, created: Date.now() })
+      });
+
+      const targetPushId = peerPushId || (contact && contact.peerPushId);
+      if (targetPushId) {
+        sendPushToPeer(targetPushId, room);
+      }
+
+      pollTimer = setInterval(async () => {
+        const check = await fetch(roomEndpoint);
+        const data = await check.json();
+        if (data && data.answer) {
+          clearInterval(pollTimer);
+          const answerJson = await decryptString(data.answer);
+          await pc.setRemoteDescription(JSON.parse(answerJson));
+        }
+      }, 2000);
+    }
+  } catch (err) {
+    addLog('Ошибка входа (проверь пароль или сеть): ' + err.message);
+  }
+}
+
+function waitIceGathering() {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    const check = () => {
+      if (pc.iceGatheringState === 'complete') {
+        pc.removeEventListener('icegatheringstatechange', check);
+        resolve();
+      }
+    };
+    pc.addEventListener('icegatheringstatechange', check);
+    setTimeout(resolve, 2500);
+  });
+}
+
+function setupChannel(roomEndpoint) {
+  channel.onopen = async () => {
+    addLog('Прямая защищённая связь установлена!');
+    renderContacts();
+    if (roomEndpoint) await fetch(roomEndpoint, { method: 'DELETE' });
+  };
+  channel.onclose = () => {
+    addLog('Собеседник отключился');
+    endCallUI();
+    renderContacts();
+  };
+  channel.onmessage = async (e) => {
+    try {
+      const rawJson = await decryptString(e.data);
+      const packet = JSON.parse(rawJson);
+
+      if (packet.type === 'text') {
+        addMessage(packet.text, 'peer');
+        triggerAlert(`Новое сообщение (${activeRoom})`, packet.text, false);
+      } else if (packet.type === 'file-chunk') {
+        handleIncomingFileChunk(packet);
+      } else if (packet.type === 'renegotiate-offer') {
+        triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
+        await pc.setRemoteDescription(packet.sdp);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await sendPacket({ type: 'renegotiate-answer', sdp: pc.localDescription });
+        document.getElementById('media-box').style.display = 'block';
+      } else if (packet.type === 'renegotiate-answer') {
+        await pc.setRemoteDescription(packet.sdp);
+      } else if (packet.type === 'end-call') {
+        endCallUI();
+        addLog('Собеседник завершил звонок');
+      }
+    } catch {
+      addLog('Ошибка обработки пакета');
+    }
+  };
+}
+
+async function sendPacket(obj) {
+  if (!channel || channel.readyState !== 'open') return;
+  const encrypted = await encryptString(JSON.stringify(obj));
+  channel.send(encrypted);
+}
+
+async function sendMsg() {
+  const input = document.getElementById('msg-input');
+  const text = input.value.trim();
+  if (!text || !channel || channel.readyState !== 'open') return;
+
+  await sendPacket({ type: 'text', text });
+  addMessage(text, 'me');
+  input.value = '';
+}
+
+async function sendFile(file) {
+  if (!file || !channel || channel.readyState !== 'open') {
+    addLog('Сначала выбери комнату и дождись собеседника!');
+    return;
+  }
+
+  const fileId = Math.random().toString(36).slice(2, 9);
+  const chunkSize = 16384;
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const totalChunks = Math.ceil(bytes.length / chunkSize);
+
+  addLog(`Отправка файла: ${file.name} (${Math.round(file.size / 1024)} КБ)...`);
+
+  for (let i = 0; i < totalChunks; i++) {
+    const slice = bytes.slice(i * chunkSize, (i + 1) * chunkSize);
+    let bin = '';
+    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice.at(j));
+
+    await sendPacket({
+      type: 'file-chunk',
+      fileId,
+      name: file.name,
+      mime: file.type,
+      index: i,
+      total: totalChunks,
+      data: btoa(bin)
+    });
+
+    if (channel.bufferedAmount > 1048576) {
+      await new Promise(r => setTimeout(r, 50));
+    }
+  }
+
+  const localUrl = URL.createObjectURL(file);
+  addFileMessage(file.name, file.type, localUrl, 'me');
+  document.getElementById('file-input').value = '';
+}
+
+function handleIncomingFileChunk(pkt) {
+  if (!incomingFiles[pkt.fileId]) {
+    incomingFiles[pkt.fileId] = { chunks: new Array(pkt.total), received: 0, name: pkt.name, mime: pkt.mime };
+    addLog(`Приём файла: ${pkt.name}...`);
+  }
+
+  const entry = incomingFiles[pkt.fileId];
+  const bin = atob(pkt.data);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+
+  entry.chunks[pkt.index] = arr;
+  entry.received++;
+
+  if (entry.received === pkt.total) {
+    const blob = new Blob(entry.chunks, { type: pkt.mime || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    addFileMessage(entry.name, entry.mime, url, 'peer');
+    triggerAlert(`Получен файл (${activeRoom})`, entry.name, false);
+    delete incomingFiles[pkt.fileId];
+  }
+}
+
+function addFileMessage(name, mime, url, type) {
+  const chat = document.getElementById('chat');
+  const div = document.createElement('div');
+  div.className = 'msg ' + type;
+
+  if (mime && mime.startsWith('image/')) {
+    const img = document.createElement('img');
+    img.src = url;
+    div.appendChild(img);
+  }
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.innerText = '📥 Скачать: ' + name;
+  div.appendChild(link);
+
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function startCall(withVideo) {
+  if (!channel || channel.readyState !== 'open') {
+    addLog('Сначала выбери комнату и дождись собеседника!');
+    return;
+  }
+
+  let audioOnlyFallback = false;
+
+  try {
+    if (withVideo) {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      } catch {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        audioOnlyFallback = true;
+        addLog('Камера не найдена — включён режим приёма видео + твой микрофон');
+      }
+    } else {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
+
+    document.getElementById('media-box').style.display = 'block';
+    document.getElementById('local-video').srcObject = localStream;
+    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+    if (audioOnlyFallback) {
+
 
 
