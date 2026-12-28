@@ -1,22 +1,15 @@
-const stunHost = ['stun', 'l', 'google', 'com'].join('.');
-const stun2 = ['stun', 'yandex', 'ru'].join('.');
-const turnHost = ['openrelay', 'metered', 'ca'].join('.');
+const stun1 = ['stun', 'l', 'google', 'com'].join('.');
+const stun2 = ['stun1', 'l', 'google', 'com'].join('.');
+const stun3 = ['stun', 'yandex', 'ru'].join('.');
 
 const rtcConfig = {
   iceServers: [
-    { urls: 'stun:' + stunHost + ':19302' },
-    { urls: 'stun:' + stun2 + ':3478' },
-    {
-      urls: [
-        'turn:' + turnHost + ':80',
-        'turn:' + turnHost + ':443',
-        'turn:' + turnHost + ':443?transport=tcp'
-      ],
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'stun:' + stun1 + ':19302' },
+    { urls: 'stun:' + stun2 + ':19302' },
+    { urls: 'stun:' + stun3 + ':3478' }
   ]
 };
+
 
 let pc = null;
 let channel = null;
