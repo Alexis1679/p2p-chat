@@ -7,7 +7,14 @@
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#121212">
-  <script src="https://onesignal.com" defer></script>
+  <script>
+    (function() {
+      var s = document.createElement('script');
+      s.src = 'https://' + ['cdn', 'onesignal', 'com'].join('.') + '/sdks/web/v16/OneSignalSDK.page.js';
+      s.defer = true;
+      document.head.appendChild(s);
+    })();
+  </script>
 </head>
 <body>
 
@@ -33,7 +40,6 @@
       <video id="local-video" autoplay playsinline muted></video>
     </div>
     <div class="toolbar" style="margin-top:8px; margin-bottom:0;">
-      <button class="small-btn" onclick="switchCamera()">🔄 Камера</button>
       <button class="danger-btn" style="margin-top:0; flex:1;" onclick="endCall()">Завершить</button>
     </div>
   </div>
@@ -58,3 +64,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+
