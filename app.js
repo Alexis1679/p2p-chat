@@ -38,6 +38,8 @@ window.OneSignalDeferred = window.OneSignalDeferred || [];
 OneSignalDeferred.push(async function(OneSignal) {
   await OneSignal.init({
     appId: ONESIGNAL_APP_ID,
+    serviceWorkerPath: "/p2p-chat/OneSignalSDKWorker.js",
+    serviceWorkerParam: { scope: "/p2p-chat/" }
   });
 
   OneSignal.User.PushSubscription.addEventListener("change", (event) => {
