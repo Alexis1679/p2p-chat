@@ -1,9 +1,11 @@
 const stunHost = ['stun', 'l', 'google', 'com'].join('.');
+const stun2 = ['stun', 'yandex', 'ru'].join('.');
 const turnHost = ['openrelay', 'metered', 'ca'].join('.');
 
 const rtcConfig = {
   iceServers: [
     { urls: 'stun:' + stunHost + ':19302' },
+    { urls: 'stun:' + stun2 + ':3478' },
     {
       urls: [
         'turn:' + turnHost + ':80',
@@ -27,6 +29,14 @@ let activeRoom = null;
 let contacts = [];
 let notifiedRooms = {};
 
+function getCleanDbUrl() {
+  let url = document.getElementById('db-url').value.trim();
+  while (url.endsWith('/')) {
+    url = url.slice(0, -1);
+  }
+  return url;
+}
+
 window.onload = () => {
   const savedDb = localStorage.getItem('p2p_db_url');
   if (savedDb) document.getElementById('db-url').value = savedDb;
@@ -42,11 +52,9 @@ window.onload = () => {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
-  // Фоновый сканер комнат каждые 3.5 секунды
   scannerTimer = setInterval(scanAllRooms, 3500);
 };
 
-// --- ЗВУК И СИСТЕМНЫЕ УВЕДОМЛЕНИЯ ---
 function requestNotifPermission() {
   if (!('Notification' in window)) {
     addLog('Браузер не поддерживает системные уведомления');
@@ -82,10 +90,8 @@ function triggerAlert(title, body, isCall = false) {
     new Notification(title, { body });
   }
 }
-
-// --- СПИСОК КОМНАТ (КОНТАКТОВ) ---
 function addContact() {
-  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
+  const dbUrl = getCleanDbUrl();
   const room = document.getElementById('new-room-name').value.trim();
   const pass = document.getElementById('new-room-pass').value.trim();
 
@@ -97,7 +103,7 @@ function addContact() {
 
   const existing = contacts.findIndex(c => c.room === room);
   if (existing >= 0) {
-    contacts[existing].pass = pass;
+    contacts.at(existing).pass = pass;
   } else {
     contacts.push({ room, pass, status: 'Ожидание' });
   }
@@ -134,7 +140,7 @@ function renderContacts() {
 }
 
 async function scanAllRooms() {
-  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
+  const dbUrl = getCleanDbUrl();
   if (!dbUrl || contacts.length === 0) return;
 
   let updated = false;
@@ -178,8 +184,6 @@ function connectToContact(roomName) {
   notifiedRooms[roomName] = false;
   joinRoom(contact.room, contact.pass);
 }
-
-// --- ШИФРОВАНИЕ (AES-GCM) ---
 async function deriveKey(password, room) {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -200,7 +204,7 @@ async function encryptString(str) {
   combined.set(iv);
   combined.set(new Uint8Array(cipher), iv.length);
   let binary = '';
-  for (let i = 0; i < combined.length; i++) binary += String.fromCharCode(combined[i]);
+  for (let i = 0; i < combined.length; i++) binary += String.fromCharCode(combined.at(i));
   return btoa(binary);
 }
 
@@ -214,9 +218,8 @@ async function decryptString(base64) {
   return new TextDecoder().decode(decrypted);
 }
 
-// --- ПОДКЛЮЧЕНИЕ К КОМНАТЕ ---
 async function joinRoom(room, pass) {
-  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
+  const dbUrl = getCleanDbUrl();
   if (!dbUrl || !room || !pass) return;
 
   localStorage.setItem('p2p_db_url', dbUrl);
@@ -234,8 +237,14 @@ async function joinRoom(room, pass) {
 
   pc = new RTCPeerConnection(rtcConfig);
   pc.ontrack = (e) => {
+    const remoteVid = document.getElementById('remote-video');
     document.getElementById('media-box').style.display = 'block';
-    document.getElementById('remote-video').srcObject = e.streams[0];
+    remoteVid.srcObject = e.streams.at(0);
+    remoteVid.muted = false;
+    remoteVid.volume = 1.0;
+    remoteVid.play().catch(() => {
+      addLog('Нажми один раз на окно звонка, чтобы включить звук!');
+    });
   };
 
   try {
@@ -303,8 +312,6 @@ function waitIceGathering() {
     setTimeout(resolve, 2500);
   });
 }
-
-// --- КАНАЛ ДАННЫХ ---
 function setupChannel(roomEndpoint) {
   channel.onopen = async () => {
     addLog('Прямая защищённая связь установлена!');
@@ -327,7 +334,14 @@ function setupChannel(roomEndpoint) {
       } else if (packet.type === 'file-chunk') {
         handleIncomingFileChunk(packet);
       } else if (packet.type === 'renegotiate-offer') {
-        triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
+        triggerAlert(`Входящий звонок (${activeRoom})`, 'Входящий звонок...', true);
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          document.getElementById('local-video').srcObject = localStream;
+          localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        } catch {
+          addLog('Микрофон недоступен — режим только прослушивания');
+        }
         await pc.setRemoteDescription(packet.sdp);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -361,7 +375,6 @@ async function sendMsg() {
   input.value = '';
 }
 
-// --- ФАЙЛЫ И КАРТИНКИ ---
 async function sendFile(file) {
   if (!file || !channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
@@ -379,7 +392,7 @@ async function sendFile(file) {
   for (let i = 0; i < totalChunks; i++) {
     const slice = bytes.slice(i * chunkSize, (i + 1) * chunkSize);
     let bin = '';
-    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice[j]);
+    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice.at(j));
 
     await sendPacket({
       type: 'file-chunk',
@@ -445,7 +458,6 @@ function addFileMessage(name, mime, url, type) {
   chat.scrollTop = chat.scrollHeight;
 }
 
-// --- ЗВОНКИ ---
 async function startCall(withVideo) {
   if (!channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
@@ -517,3 +529,9 @@ function addLog(text) {
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
+
+document.getElementById('media-box').addEventListener('click', () => {
+  const remoteVid = document.getElementById('remote-video');
+  remoteVid.muted = false;
+  remoteVid.play().catch(() => {});
+});
