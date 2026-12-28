@@ -133,7 +133,8 @@ async function sendPushToPeer(peerPushId, roomName) {
 
   const baseUrl = window.location.href.split('?').at(0);
   const targetUrl = `${baseUrl}?room=${encodeURIComponent(roomName)}`;
-  const apiEndpoint = 'https://' + ['api', 'onesignal', 'com'].join('.') + '/notifications';
+  const apiEndpoint = "https://purple-brook-c378.reg12sernur.workers.dev";
+
 
   try {
     await fetch(apiEndpoint, {
