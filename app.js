@@ -341,11 +341,18 @@ async function joinRoom(room, pass) {
   channel = null;
   endCallUI();
 
-  pc = new RTCPeerConnection(rtcConfig);
+  RTCPeerConnection(rtcConfig);  
   pc.ontrack = (e) => {
+    const remoteVid = document.getElementById('remote-video');
     document.getElementById('media-box').style.display = 'block';
-    document.getElementById('remote-video').srcObject = e.streams.at(0);
+    remoteVid.srcObject = e.streams.at(0);
+    remoteVid.muted = false;
+    remoteVid.volume = 1.0;
+    remoteVid.play().catch(() => {
+      addLog('Нажми один раз на экран звонка, чтобы включить звук!');
+    });
   };
+
 
   pc.oniceconnectionstatechange = () => {
     if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
