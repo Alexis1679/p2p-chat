@@ -1,6 +1,6 @@
 // === НАСТРОЙКИ ONESIGNAL ===
 const ONESIGNAL_APP_ID = "cda089b6-7dce-4193-8641-847d1bed4ec5";
-const ONESIGNAL_REST_KEY = "os_v2_app_" + "zwqitnt5zzazhbsbqr6rx3koyxeum7eowepec4ugyd5r23d74nswdy2h2mqejjd3ohohgtrzzm6gyhkxwmvioirq57ctmnpkcg6o7ca";
+const ONESIGNAL_REST_KEY = "os_v2_app_zwqitnt5zzazhbsbqr6rx3koyxeum7eowepec4ugyd5r23d74nswdy2h2mqejjd3ohohgtrzzm6gyhkxwmvioirq57ctmnpkcg6o7ca";
 
 const stun1 = ['stun', 'l', 'google', 'com'].join('.');
 const stun2 = ['stun1', 'l', 'google', 'com'].join('.');
