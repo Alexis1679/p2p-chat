@@ -581,3 +581,61 @@ async function startCall(withVideo) {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
       } catch {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        audioOnlyFallback = true;
+        addLog('Камера не найдена — включён режим приёма видео + твой микрофон');
+      }
+    } else {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
+
+    document.getElementById('media-box').style.display = 'block';
+    document.getElementById('local-video').srcObject = localStream;
+    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+    if (audioOnlyFallback) {
+      pc.addTransceiver('video', { direction: 'recvonly' });
+    }
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await sendPacket({ type: 'renegotiate-offer', sdp: pc.localDescription });
+    addLog(withVideo && !audioOnlyFallback ? 'Видеозвонок запущен...' : 'Звонок запущен...');
+  } catch (err) {
+    addLog('Нет доступа к микрофону/камере: ' + err.message);
+  }
+}
+
+async function endCall() {
+  await sendPacket({ type: 'end-call' });
+  endCallUI();
+  addLog('Звонок завершён');
+}
+
+function endCallUI() {
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+  }
+  document.getElementById('local-video').srcObject = null;
+  document.getElementById('remote-video').srcObject = null;
+  document.getElementById('media-box').style.display = 'none';
+}
+
+function addMessage(text, type) {
+  const chat = document.getElementById('chat');
+  const div = document.createElement('div');
+  div.className = 'msg ' + type;
+  div.innerText = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function addLog(text) {
+  const chat = document.getElementById('chat');
+  const div = document.createElement('div');
+  div.className = 'sys';
+  div.innerText = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
