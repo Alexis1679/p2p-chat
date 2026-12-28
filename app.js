@@ -1,16 +1,18 @@
-// === НАСТРОЙКИ ONESIGNAL ===
-const ONESIGNAL_APP_ID = "cda089b6-7dce-4193-8641-847d1bed4ec5";
-const ONESIGNAL_REST_KEY = "os_v2_app_zwqitnt5zzazhbsbqr6rx3koyxeum7eowepec4ugyd5r23d74nswdy2h2mqejjd3ohohgtrzzm6gyhkxwmvioirq57ctmnpkcg6o7ca";
-
-const stun1 = ['stun', 'l', 'google', 'com'].join('.');
-const stun2 = ['stun1', 'l', 'google', 'com'].join('.');
-const stun3 = ['stun', 'yandex', 'ru'].join('.');
+const stunHost = ['stun', 'l', 'google', 'com'].join('.');
+const turnHost = ['openrelay', 'metered', 'ca'].join('.');
 
 const rtcConfig = {
   iceServers: [
-    { urls: 'stun:' + stun1 + ':19302' },
-    { urls: 'stun:' + stun2 + ':19302' },
-    { urls: 'stun:' + stun3 + ':3478' }
+    { urls: 'stun:' + stunHost + ':19302' },
+    {
+      urls: [
+        'turn:' + turnHost + ':80',
+        'turn:' + turnHost + ':443',
+        'turn:' + turnHost + ':443?transport=tcp'
+      ],
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
   ]
 };
 
@@ -24,38 +26,6 @@ let incomingFiles = {};
 let activeRoom = null;
 let contacts = [];
 let notifiedRooms = {};
-let myPushId = localStorage.getItem('p2p_my_push_id') || null;
-
-function getCleanDbUrl() {
-  let url = document.getElementById('db-url').value.trim();
-  while (url.endsWith('/')) {
-    url = url.slice(0, -1);
-  }
-  return url;
-}
-
-window.OneSignalDeferred = window.OneSignalDeferred || [];
-OneSignalDeferred.push(async function(OneSignal) {
-  await OneSignal.init({
-    appId: ONESIGNAL_APP_ID,
-    serviceWorkerPath: "/p2p-chat/OneSignalSDKWorker.js",
-    serviceWorkerParam: { scope: "/p2p-chat/" }
-  });
-
-  OneSignal.User.PushSubscription.addEventListener("change", (event) => {
-    if (event.current.id) {
-      myPushId = event.current.id;
-      localStorage.setItem('p2p_my_push_id', myPushId);
-      addLog('Фоновые пуш-уведомления готовы к работе!');
-      syncAllPushIds();
-    }
-  });
-
-  if (OneSignal.User.PushSubscription.id) {
-    myPushId = OneSignal.User.PushSubscription.id;
-    localStorage.setItem('p2p_my_push_id', myPushId);
-  }
-});
 
 window.onload = () => {
   const savedDb = localStorage.getItem('p2p_db_url');
@@ -68,93 +38,23 @@ window.onload = () => {
   }
   renderContacts();
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const roomFromPush = urlParams.get('room');
-  if (roomFromPush) {
-    window.history.replaceState({}, document.title, window.location.pathname);
-    setTimeout(() => {
-      connectToContact(roomFromPush);
-    }, 600);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
+  // Фоновый сканер комнат каждые 3.5 секунды
   scannerTimer = setInterval(scanAllRooms, 3500);
 };
+
+// --- ЗВУК И СИСТЕМНЫЕ УВЕДОМЛЕНИЯ ---
 function requestNotifPermission() {
-  if (window.OneSignalDeferred) {
-    OneSignalDeferred.push(async function(OneSignal) {
-      await OneSignal.Notifications.requestPermission();
-      if (OneSignal.User.PushSubscription.id) {
-        myPushId = OneSignal.User.PushSubscription.id;
-        localStorage.setItem('p2p_my_push_id', myPushId);
-        addLog('Фоновые пуш-уведомления включены!');
-        syncAllPushIds();
-      }
-    });
-  } else {
-    addLog('OneSignal ещё загружается, попробуй через пару секунд');
+  if (!('Notification' in window)) {
+    addLog('Браузер не поддерживает системные уведомления');
+    return;
   }
-}
-
-async function syncRoomPushIds(room) {
-  const dbUrl = getCleanDbUrl();
-  if (!dbUrl || !myPushId) return null;
-
-  const pushEndpoint = `${dbUrl}/push_ids/${encodeURIComponent(room)}.json`;
-  try {
-    const res = await fetch(pushEndpoint);
-    const data = (await res.json()) || {};
-
-    if (!data[myPushId]) {
-      await fetch(pushEndpoint, {
-        method: 'PATCH',
-        body: JSON.stringify({ [myPushId]: true })
-      });
-    }
-
-    const peerIds = Object.keys(data).filter(id => id !== myPushId);
-    return peerIds.length > 0 ? peerIds.at(0) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function syncAllPushIds() {
-  for (let c of contacts) {
-    const peerId = await syncRoomPushIds(c.room);
-    if (peerId) {
-      c.peerPushId = peerId;
-    }
-  }
-  localStorage.setItem('p2p_contacts', JSON.stringify(contacts));
-}
-
-async function sendPushToPeer(peerPushId, roomName) {
-  if (!peerPushId || !ONESIGNAL_REST_KEY) return;
-
-  const baseUrl = window.location.href.split('?').at(0);
-  const targetUrl = `${baseUrl}?room=${encodeURIComponent(roomName)}`;
-  const apiEndpoint = "https://purple-brook-c378.reg12sernur.workers.dev";
-
-
-  try {
-    await fetch(apiEndpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Authorization": `Key ${ONESIGNAL_REST_KEY}`
-      },
-      body: JSON.stringify({
-        app_id: ONESIGNAL_APP_ID,
-        include_subscription_ids: [peerPushId],
-        headings: { "en": "Входящий вызов", "ru": "Входящий вызов" },
-        contents: { "en": `Собеседник ждёт в комнате «${roomName}»`, "ru": `Собеседник ждёт в комнате «${roomName}»` },
-        url: targetUrl
-      })
-    });
-    addLog('Пуш-уведомление отправлено на устройство собеседника');
-  } catch (e) {
-    addLog('Не удалось отправить пуш: ' + e.message);
-  }
+  Notification.requestPermission().then((perm) => {
+    addLog(perm === 'granted' ? 'Уведомления включены!' : 'Уведомления отклонены в настройках браузера');
+  });
 }
 
 function playBeep(isCall = false) {
@@ -183,8 +83,9 @@ function triggerAlert(title, body, isCall = false) {
   }
 }
 
-async function addContact() {
-  const dbUrl = getCleanDbUrl();
+// --- СПИСОК КОМНАТ (КОНТАКТОВ) ---
+function addContact() {
+  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
   const room = document.getElementById('new-room-name').value.trim();
   const pass = document.getElementById('new-room-pass').value.trim();
 
@@ -194,14 +95,11 @@ async function addContact() {
   }
   localStorage.setItem('p2p_db_url', dbUrl);
 
-  const peerPushId = await syncRoomPushIds(room);
-
   const existing = contacts.findIndex(c => c.room === room);
   if (existing >= 0) {
-    contacts.at(existing).pass = pass;
-    if (peerPushId) contacts.at(existing).peerPushId = peerPushId;
+    contacts[existing].pass = pass;
   } else {
-    contacts.push({ room, pass, status: 'Ожидание', peerPushId });
+    contacts.push({ room, pass, status: 'Ожидание' });
   }
 
   localStorage.setItem('p2p_contacts', JSON.stringify(contacts));
@@ -236,7 +134,7 @@ function renderContacts() {
 }
 
 async function scanAllRooms() {
-  const dbUrl = getCleanDbUrl();
+  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
   if (!dbUrl || contacts.length === 0) return;
 
   let updated = false;
@@ -252,9 +150,7 @@ async function scanAllRooms() {
     try {
       const res = await fetch(`${dbUrl}/rooms/${encodeURIComponent(c.room)}.json`);
       const data = await res.json();
-      const isFresh = data && data.offer && !data.answer && data.created && (Date.now() - data.created < 60000);
-
-      if (isFresh) {
+      if (data && data.offer && !data.answer) {
         if (!c.status.includes('Ждёт')) {
           c.status = '📞 Ждёт в комнате! Нажми для ответа';
           updated = true;
@@ -282,6 +178,8 @@ function connectToContact(roomName) {
   notifiedRooms[roomName] = false;
   joinRoom(contact.room, contact.pass);
 }
+
+// --- ШИФРОВАНИЕ (AES-GCM) ---
 async function deriveKey(password, room) {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -302,7 +200,7 @@ async function encryptString(str) {
   combined.set(iv);
   combined.set(new Uint8Array(cipher), iv.length);
   let binary = '';
-  for (let i = 0; i < combined.length; i++) binary += String.fromCharCode(combined.at(i));
+  for (let i = 0; i < combined.length; i++) binary += String.fromCharCode(combined[i]);
   return btoa(binary);
 }
 
@@ -316,8 +214,9 @@ async function decryptString(base64) {
   return new TextDecoder().decode(decrypted);
 }
 
+// --- ПОДКЛЮЧЕНИЕ К КОМНАТЕ ---
 async function joinRoom(room, pass) {
-  const dbUrl = getCleanDbUrl();
+  const dbUrl = document.getElementById('db-url').value.trim().replace(/\/$/, '');
   if (!dbUrl || !room || !pass) return;
 
   localStorage.setItem('p2p_db_url', dbUrl);
@@ -325,50 +224,26 @@ async function joinRoom(room, pass) {
   document.getElementById('active-room-label').innerText = room;
   renderContacts();
 
-  const peerPushId = await syncRoomPushIds(room);
-  const contact = contacts.find(c => c.room === room);
-  if (contact && peerPushId) {
-    contact.peerPushId = peerPushId;
-    localStorage.setItem('p2p_contacts', JSON.stringify(contacts));
-  }
-
   cryptoKey = await deriveKey(pass, room);
   const roomEndpoint = `${dbUrl}/rooms/${encodeURIComponent(room)}.json`;
 
   addLog(`Вход в комнату «${room}»...`);
   if (pollTimer) clearInterval(pollTimer);
   if (pc) pc.close();
-  channel = null;
   endCallUI();
 
-  pc = new RTCPeerConnection(rtcConfig); 
+  pc = new RTCPeerConnection(rtcConfig);
   pc.ontrack = (e) => {
-    const remoteVid = document.getElementById('remote-video');
     document.getElementById('media-box').style.display = 'block';
-    remoteVid.srcObject = e.streams.at(0);
-    remoteVid.muted = false;
-    remoteVid.volume = 1.0;
-    remoteVid.play().catch(() => {
-      addLog('Нажми один раз на экран звонка, чтобы включить звук!');
-    });
-  };
-
-
-  pc.oniceconnectionstatechange = () => {
-    if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
-      addLog('Прямой канал разорван или заблокирован сетью. Нажми на комнату ещё раз.');
-    }
+    document.getElementById('remote-video').srcObject = e.streams[0];
   };
 
   try {
     const res = await fetch(roomEndpoint);
     const roomData = await res.json();
 
-    const isFreshOffer = roomData && roomData.offer && !roomData.answer &&
-                         roomData.created && (Date.now() - roomData.created < 60000);
-
-    if (isFreshOffer) {
-      addLog('Собеседник ждёт, подключаемся...');
+    if (roomData && roomData.offer && !roomData.answer) {
+      addLog('Собеседник уже ждёт, подключаемся...');
       pc.ondatachannel = (e) => {
         channel = e.channel;
         setupChannel(roomEndpoint);
@@ -400,17 +275,11 @@ async function joinRoom(room, pass) {
         body: JSON.stringify({ offer: encryptedOffer, created: Date.now() })
       });
 
-      const targetPushId = peerPushId || (contact && contact.peerPushId);
-      if (targetPushId) {
-        sendPushToPeer(targetPushId, room);
-      }
-
       pollTimer = setInterval(async () => {
         const check = await fetch(roomEndpoint);
         const data = await check.json();
         if (data && data.answer) {
           clearInterval(pollTimer);
-          addLog('Ответ получен, устанавливаем прямой канал...');
           const answerJson = await decryptString(data.answer);
           await pc.setRemoteDescription(JSON.parse(answerJson));
         }
@@ -435,6 +304,7 @@ function waitIceGathering() {
   });
 }
 
+// --- КАНАЛ ДАННЫХ ---
 function setupChannel(roomEndpoint) {
   channel.onopen = async () => {
     addLog('Прямая защищённая связь установлена!');
@@ -457,20 +327,12 @@ function setupChannel(roomEndpoint) {
       } else if (packet.type === 'file-chunk') {
         handleIncomingFileChunk(packet);
       } else if (packet.type === 'renegotiate-offer') {
-        triggerAlert(`Входящий звонок (${activeRoom})`, 'Входящий звонок...', true);
-        try {
-          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          document.getElementById('local-video').srcObject = localStream;
-          localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-        } catch {
-          addLog('Микрофон недоступен — режим только прослушивания');
-        }
+        triggerAlert(`Входящий звонок (${activeRoom})`, 'Нажмите, чтобы ответить', true);
         await pc.setRemoteDescription(packet.sdp);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendPacket({ type: 'renegotiate-answer', sdp: pc.localDescription });
         document.getElementById('media-box').style.display = 'block';
-
       } else if (packet.type === 'renegotiate-answer') {
         await pc.setRemoteDescription(packet.sdp);
       } else if (packet.type === 'end-call') {
@@ -492,17 +354,14 @@ async function sendPacket(obj) {
 async function sendMsg() {
   const input = document.getElementById('msg-input');
   const text = input.value.trim();
-  if (!text) return;
-  if (!channel || channel.readyState !== 'open') {
-    addLog('Канал ещё не открыт! Дождись надписи «Прямая защищённая связь установлена!»');
-    return;
-  }
+  if (!text || !channel || channel.readyState !== 'open') return;
 
   await sendPacket({ type: 'text', text });
   addMessage(text, 'me');
   input.value = '';
 }
 
+// --- ФАЙЛЫ И КАРТИНКИ ---
 async function sendFile(file) {
   if (!file || !channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
@@ -520,7 +379,7 @@ async function sendFile(file) {
   for (let i = 0; i < totalChunks; i++) {
     const slice = bytes.slice(i * chunkSize, (i + 1) * chunkSize);
     let bin = '';
-    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice.at(j));
+    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice[j]);
 
     await sendPacket({
       type: 'file-chunk',
@@ -586,6 +445,7 @@ function addFileMessage(name, mime, url, type) {
   chat.scrollTop = chat.scrollHeight;
 }
 
+// --- ЗВОНКИ ---
 async function startCall(withVideo) {
   if (!channel || channel.readyState !== 'open') {
     addLog('Сначала выбери комнату и дождись собеседника!');
@@ -657,9 +517,3 @@ function addLog(text) {
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
-document.getElementById('media-box').addEventListener('click', () => {
-  const remoteVid = document.getElementById('remote-video');
-  remoteVid.muted = false;
-  remoteVid.play().catch(() => {});
-});
-

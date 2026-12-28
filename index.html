@@ -7,14 +7,6 @@
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#121212">
-  <script>
-    (function() {
-      var s = document.createElement('script');
-      s.src = 'https://' + ['cdn', 'onesignal', 'com'].join('.') + '/sdks/web/v16/OneSignalSDK.page.js';
-      s.defer = true;
-      document.head.appendChild(s);
-    })();
-  </script>
 </head>
 <body>
 
@@ -39,9 +31,7 @@
       <video id="remote-video" autoplay playsinline></video>
       <video id="local-video" autoplay playsinline muted></video>
     </div>
-    <div class="toolbar" style="margin-top:8px; margin-bottom:0;">
-      <button class="danger-btn" style="margin-top:0; flex:1;" onclick="endCall()">Завершить</button>
-    </div>
+    <button class="danger-btn" onclick="endCall()">Завершить звонок</button>
   </div>
 
   <div class="box">
@@ -64,4 +54,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-
