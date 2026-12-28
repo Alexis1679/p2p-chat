@@ -456,7 +456,7 @@ function setupChannel(roomEndpoint) {
         triggerAlert(`Новое сообщение (${activeRoom})`, packet.text, false);
       } else if (packet.type === 'file-chunk') {
         handleIncomingFileChunk(packet);
-      }       } else if (packet.type === 'renegotiate-offer') {
+      } else if (packet.type === 'renegotiate-offer') {
         triggerAlert(`Входящий звонок (${activeRoom})`, 'Входящий звонок...', true);
         try {
           localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
